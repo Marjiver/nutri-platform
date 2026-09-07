@@ -50,7 +50,7 @@
       
   <!-- ==================== SCRIPTS EXTERNES ==================== -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/core/auth.js?v=3"></script>
+  <script defer src="js/core/auth.js?v=4"></script>
   <script defer src="js/ui/cookies.js?v=5"></script>
   
   <!-- ==================== PERFORMANCE MONITORING ==================== -->
@@ -1177,19 +1177,24 @@
 
   <!-- RÉSULTAT ALERTE SANTÉ -->
   <div id="resultat-alerte_sante" class="resultat alerte_sante-blocked hidden">
-    <div class="alerte_sante-block-icon">🚨</div>
-    <h2>Votre dossier nécessite un suivi spécialisé</h2>
-    <p>Votre situation nécessite l'expertise d'un diététicien spécialisé. Un professionnel dédié vous est assigné.</p>
+    <div class="alerte_sante-block-icon">🌱</div>
+    <h2>Votre plan sera construit sur mesure</h2>
+    <p>Vous avez signalé une situation qui demande l'attention d'un diététicien.
+       Votre demande est bien enregistrée et un professionnel vous est attribué.</p>
     <div class="alerte_sante-flags" id="redFlagDisplay"></div>
     <div class="alerte_sante-next" style="background:#f7f9f7; border-radius:12px; padding:1rem; margin:1rem 0; text-align:left;">
       <p style="font-weight:600; margin-bottom:0.5rem;">Ce qui se passe maintenant :</p>
       <ul style="padding-left:1.2rem; font-size:0.8rem;">
-        <li>Votre dossier a été transmis à un diététicien qualifié.</li>
-        <li>Il vous contactera pour un suivi personnalisé adapté à votre situation.</li>
-        <li>Aucun plan automatique ne sera généré sans validation médicale.</li>
+        <li>Votre dossier a été transmis à un diététicien certifié RPPS.</li>
+        <li>Il lit votre dossier avant d'établir le plan : celui-ci n'est pas généré
+            automatiquement, et nous ne vous promettons pas de délai de 48 h.
+            Il prend le temps qu'il faut.</li>
+        <li>Vous pouvez dès maintenant compléter votre situation de santé depuis
+            votre espace : traitements, suivi en cours, effets sur l'appétit…
+            Plus il en sait, plus votre plan sera juste.</li>
       </ul>
     </div>
-    <a href="dashboard.html" class="btn-hero">Accéder à mon espace →</a>
+    <a href="dashboard.html" class="btn-hero">Compléter mon dossier →</a>
   </div>
 
 </main>
@@ -1750,7 +1755,7 @@ document.getElementById('bilanForm').addEventListener('submit', async (e) => {
       email,
       password,
       options: {
-        emailRedirectTo: window.location.origin + '/dashboard.html',
+        emailRedirectTo: urlSite('dashboard.html'),
         data: {
           prenom: bilanData.prenom,
           nom:    bilanData.nom,

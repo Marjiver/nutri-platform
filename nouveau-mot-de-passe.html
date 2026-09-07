@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#0d2018">
+  <meta name="description" content="Définir un nouveau mot de passe — NutriDoc">
+  <link rel="icon" type="image/png" sizes="96x96" href="assets/icons/icon-96x96.png"/>
+  <title>Nouveau mot de passe — NutriDoc</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <!-- Non differe : le script de bas de page se sert de window._supa. -->
+  <script src="js/core/auth.js?v=4"></script>
+  <style>
+    * { margin:0; padding:0; box-sizing:border-box; }
+    body {
+      font-family:'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background:linear-gradient(135deg, #f7f9f7 0%, #e8edeb 100%);
+      min-height:100vh; display:flex; align-items:center; justify-content:center;
+      padding:24px 20px; color:#0d2018;
+    }
+    .card {
+      max-width:420px; width:100%; background:#fff; border-radius:32px;
+      padding:40px 32px 32px; box-shadow:0 20px 40px rgba(0,0,0,.1);
+    }
+    .logo { font-size:22px; font-weight:700; text-align:center; }
+    .logo em { color:#1D9E75; font-style:italic; }
+    .logo-sub {
+      font-size:11px; color:#6b7b74; text-transform:uppercase; letter-spacing:.08em;
+      text-align:center; margin-top:2px; margin-bottom:26px;
+    }
+    h1 { font-size:20px; font-weight:600; margin-bottom:8px; text-align:center; }
+    .lead { font-size:14px; color:#6b7b74; line-height:1.6; text-align:center; margin-bottom:24px; }
+    label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+    .champ { position:relative; margin-bottom:16px; }
+    input[type=password], input[type=text] {
+      width:100%; padding:13px 76px 13px 14px; border:1px solid #dfe7e3;
+      border-radius:14px; font-size:15px; font-family:inherit; color:#0d2018; background:#fff;
+    }
+    input:focus { outline:none; border-color:#1D9E75; box-shadow:0 0 0 3px rgba(29,158,117,.12); }
+    .oeil {
+      position:absolute; right:12px; top:37px; background:none; border:none;
+      cursor:pointer; font-size:12px; color:#6b7b74; font-family:inherit;
+    }
+    .aide { font-size:12px; color:#6b7b74; margin:-8px 0 18px; }
+    button.principal {
+      width:100%; background:#12795a; color:#fff; border:none; padding:14px;
+      border-radius:999px; font-size:16px; font-weight:600; font-family:inherit;
+      cursor:pointer; transition:background .2s;
+    }
+    button.principal:hover:not(:disabled) { background:#0f6e56; }
+    button.principal:disabled { opacity:.6; cursor:default; }
+    .message { padding:12px 14px; border-radius:14px; font-size:13.5px; line-height:1.55; margin-bottom:18px; }
+    .message.erreur { background:#fee2e2; color:#b91c1c; border-left:4px solid #ef4444; }
+    .message.succes { background:#e1f5ee; color:#0f6e56; border-left:4px solid #1D9E75; }
+    .pied { margin-top:22px; padding-top:18px; border-top:1px solid #eef4ee; text-align:center; font-size:12.5px; }
+    .pied a { color:#1D9E75; text-decoration:none; }
+    .pied a:hover { text-decoration:underline; }
+    [hidden] { display:none !important; }
+    @media (max-width:480px) { .card { padding:32px 20px 26px; border-radius:24px; } }
+  </style>
+</head>
+<body>
+
+<main class="card">
+  <div class="logo">Nutri<em>Doc</em></div>
+  <div class="logo-sub">CaliDoc Santé</div>
+
+  <div id="zoneMessage"></div>
+
+  <!-- Attente de la verification du lien -->
+  <div id="etatChargement">
+    <h1>Vérification du lien…</h1>
+    <p class="lead">Un instant, nous validons votre lien de réinitialisation.</p>
+  </div>
+
+  <!-- Formulaire -->
+  <form id="formulaire" hidden>
+    <h1>Nouveau mot de passe</h1>
+    <p class="lead">Choisissez un mot de passe pour le compte <strong id="emailCompte">NutriDoc</strong>.</p>
+
+    <div class="champ">
+      <label for="mdp">Nouveau mot de passe</label>
+      <input type="password" id="mdp" autocomplete="new-password" required>
+      <button type="button" class="oeil" onclick="basculerVisibilite('mdp', this)">Afficher</button>
+    </div>
+    <p class="aide">8 caractères minimum.</p>
+
+    <div class="champ">
+      <label for="mdp2">Confirmer le mot de passe</label>
+      <input type="password" id="mdp2" autocomplete="new-password" required>
+      <button type="button" class="oeil" onclick="basculerVisibilite('mdp2', this)">Afficher</button>
+    </div>
+
+    <button type="submit" class="principal" id="btnValider">Enregistrer le mot de passe</button>
+  </form>
+
+  <!-- Lien invalide ou expire -->
+  <div id="etatInvalide" hidden>
+    <h1>Lien expiré ou déjà utilisé</h1>
+    <p class="lead">
+      Les liens de réinitialisation ont une durée de validité limitée et ne servent qu'une fois.
+      Demandez-en un nouveau depuis la page de connexion.
+    </p>
+    <a href="login.html" class="principal" style="display:block;text-align:center;text-decoration:none;">
+      Retour à la connexion
+    </a>
+  </div>
+
+  <div class="pied">
+    Un problème ? <a href="contact.html">Contactez-nous</a>
+  </div>
+</main>
+
+<script>
+/* Cette page recueille le jeton de recuperation envoye par courriel.
+   Elle n'existait pas : resetPasswordForEmail renvoyait vers login.html,
+   qui ne sait pas traiter un jeton — et l'adresse, construite sur
+   window.location.origin, tombait de surcroit sur une 404 quand le site est
+   publie dans un sous-repertoire (GitHub Pages). */
+
+var elMessage = document.getElementById('zoneMessage');
+
+function afficherMessage(texte, type) {
+  elMessage.innerHTML = '<div class="message ' + (type || 'erreur') + '">' + texte + '</div>';
+}
+
+function montrer(id) {
+  ['etatChargement', 'formulaire', 'etatInvalide'].forEach(function (cle) {
+    document.getElementById(cle).hidden = (cle !== id);
+  });
+}
+
+function basculerVisibilite(id, bouton) {
+  var champ = document.getElementById(id);
+  var cache = champ.type === 'password';
+  champ.type = cache ? 'text' : 'password';
+  bouton.textContent = cache ? 'Masquer' : 'Afficher';
+}
+
+/* Supabase decrit un lien perime dans le fragment (#error=...). Sans cette
+   lecture, la page attendrait une session qui n'arrivera jamais et
+   afficherait « Verification » indefiniment. */
+function erreurDansAdresse() {
+  var frag = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+  var req  = new URLSearchParams(window.location.search);
+  return frag.get('error_description') || frag.get('error')
+      || req.get('error_description')  || req.get('error');
+}
+
+async function demarrer() {
+  if (!window._supa) {
+    montrer('etatInvalide');
+    afficherMessage('Service momentanément indisponible. Rechargez la page ou réessayez dans quelques minutes.');
+    return;
+  }
+
+  if (erreurDansAdresse()) { montrer('etatInvalide'); return; }
+
+  // Le client Supabase lit le jeton present dans l'adresse au chargement.
+  // On lui laisse quelques instants avant de conclure a un lien invalide.
+  for (var essai = 0; essai < 20; essai++) {
+    var res = await window._supa.auth.getSession();
+    var session = res && res.data ? res.data.session : null;
+    if (session) {
+      var email = session.user && session.user.email;
+      if (email) document.getElementById('emailCompte').textContent = email;
+      montrer('formulaire');
+      document.getElementById('mdp').focus();
+      return;
+    }
+    await new Promise(function (r) { setTimeout(r, 150); });
+  }
+  montrer('etatInvalide');
+}
+
+document.getElementById('formulaire').addEventListener('submit', async function (e) {
+  e.preventDefault();
+  var mdp  = document.getElementById('mdp').value;
+  var mdp2 = document.getElementById('mdp2').value;
+
+  if (mdp.length < 8) return afficherMessage('Mot de passe : 8 caractères minimum.');
+  if (mdp !== mdp2)   return afficherMessage('Les deux mots de passe ne correspondent pas.');
+
+  var btn = document.getElementById('btnValider');
+  btn.disabled = true; btn.textContent = 'Enregistrement…';
+  elMessage.innerHTML = '';
+
+  try {
+    var maj = await window._supa.auth.updateUser({ password: mdp });
+    if (maj.error) throw maj.error;
+
+    afficherMessage('Mot de passe enregistré. Redirection vers votre espace…', 'succes');
+    document.getElementById('formulaire').hidden = true;
+
+    // L'utilisateur est deja connecte par le lien : on l'emmene sur son
+    // espace plutot que de lui redemander ses identifiants.
+    var destinations = {
+      patient:    'dashboard.html',
+      dietitian:  'dietitian.html',
+      prescriber: 'prescripteur-dashboard.html',
+      admin:      'admin.html'
+    };
+    var role = null;
+    try {
+      var profil = typeof window.getProfile === 'function' ? await window.getProfile() : null;
+      role = (profil && profil.role) || null;
+    } catch (err) { role = null; }
+    if (!role) {
+      var u = await window._supa.auth.getUser();
+      role = u && u.data && u.data.user && u.data.user.user_metadata
+        ? u.data.user.user_metadata.role : null;
+    }
+    setTimeout(function () {
+      window.location.href = destinations[role] || 'login.html';
+    }, 1600);
+
+  } catch (err) {
+    var texte = (err && err.message) || '';
+    if (/should be different|same as the old/i.test(texte)) {
+      texte = "Ce mot de passe est identique à l'ancien. Choisissez-en un autre.";
+    } else if (/expired|invalid/i.test(texte)) {
+      texte = 'Le lien a expiré. Demandez-en un nouveau depuis la page de connexion.';
+    } else if (!texte) {
+      texte = "L'enregistrement a échoué. Réessayez.";
+    }
+    afficherMessage(texte);
+    btn.disabled = false; btn.textContent = 'Enregistrer le mot de passe';
+  }
+});
+
+demarrer();
+</script>
+</body>
+</html>

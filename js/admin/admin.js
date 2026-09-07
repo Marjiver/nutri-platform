@@ -84,9 +84,10 @@ async function checkAdminAuth() {
     if (typeof getCurrentUser === 'function') {
       const user = await getCurrentUser();
       if (!user || (user.role !== 'admin' && user.email !== 'admin@calidoc-sante.fr')) {
-        // Rediriger vers login admin
-        if (!window.location.pathname.includes('admin-login.html')) {
-          window.location.href = 'admin-login.html';
+        // Rediriger vers la connexion : la page sert aussi aux
+        // administrateurs, il n'existe pas d'ecran admin-login.html.
+        if (!window.location.pathname.includes('login.html')) {
+          window.location.href = 'login.html';
         }
       }
     }

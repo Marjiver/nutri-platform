@@ -27,9 +27,15 @@ const STRIPE_CONFIG = {
   // Clé anon Supabase (pour autoriser l'appel)
   supabaseAnonKey: 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBoZ2pwd2FwdHJyam9ub2ltbW5lIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzQ1NTUxOTgsImV4cCI6MjA5MDEzMTE5OH0.jFqP_7-i7YEfs5KA8ge58AUTdg-gblelrlSaQ0s-ApY',
 
-  // URLs de redirection après paiement
-  successUrl: window.location.origin + '/dashboard.html?paiement=ok',
-  cancelUrl:  window.location.origin + '/dashboard.html?paiement=annule',
+  // URLs de redirection apres paiement.
+  // origin seul renvoyait a la racine du domaine : sur GitHub Pages, ou le
+  // site vit dans /nutri-platform/, le retour de paiement tombait sur une
+  // 404. On repart du repertoire de la page, comme urlSite() dans auth.js
+  // (recopie ici : ce fichier peut etre charge avant auth.js).
+  successUrl: window.location.origin
+    + window.location.pathname.replace(/\/[^/]*$/, '/') + 'dashboard.html?paiement=ok',
+  cancelUrl:  window.location.origin
+    + window.location.pathname.replace(/\/[^/]*$/, '/') + 'dashboard.html?paiement=annule',
 };
 
 // ── Produits ──────────────────────────────────────────────────

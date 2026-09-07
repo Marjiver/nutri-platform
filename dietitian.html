@@ -16,7 +16,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
   <link rel="stylesheet" href="css/home.css"/>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/core/auth.js?v=3"></script>
+  <script defer src="js/core/auth.js?v=4"></script>
   <script defer src="js/ui/cookies.js?v=5"></script>
   <style>
     *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
@@ -476,18 +476,35 @@ function renderModal(p) {
   html += `<div class="dossier-section">
     <div class="dossier-section-title">⚠️ Alertes santé</div>`;
   if (p.alertes && p.alertes.length) {
+    // Dix des dix-huit situations proposees au bilan manquaient ici : un
+    // dossier TDAH, TSA ou hypothyroidie affichait le code brut au lieu du
+    // libelle.
     const ALERTE_LABELS = {
-      grossesse:'Grossesse ou allaitement',tca:'Troubles du comportement alimentaire (TCA)',
-      diabete:'Diabète sous traitement médical',insuffisance_renale:'Insuffisance rénale',
-      bariatrique:'Chirurgie bariatrique',allergies_severes:'Allergies multiples sévères',
-      medicaments:'Médicaments impactant le poids',antecedents:'Antécédents médicaux lourds',
-    };
+  grossesse:'Grossesse ou allaitement', tca:'Troubles du comportement alimentaire',
+  diabete:'Diabète sous traitement', insuffisance_renale:'Insuffisance rénale',
+  bariatrique:'Chirurgie bariatrique', allergies_severes:'Allergies multiples sévères',
+  medicaments:'Médicaments impactant le poids', antecedents:'Antécédents médicaux lourds',
+  hypothyroidie:'Hypothyroïdie', asthme:'Asthme ou pathologie respiratoire',
+  tdah:'TDAH / impulsivité alimentaire', tsa:'TSA / sélectivité alimentaire',
+  bipolarite:'Trouble de l’humeur', anemie:'Anémie ou carence en fer',
+  hypertension:'Hypertension artérielle', cholesterol:'Cholestérol ou triglycérides élevés',
+  fatigue:'Fatigue chronique', obesite:'Obésité diagnostiquée'
+};
     html += `<div class="alertes-list">${p.alertes.map(a=>
       `<span class="alerte-tag">⚠️ ${ALERTE_LABELS[a]||a}</span>`
     ).join('')}</div>
-    <p style="font-size:.78rem;color:#ef4444;margin-top:.6rem;">Attention : ce dossier nécessite une vigilance particulière avant validation.</p>`;
+    <p style="font-size:.78rem;color:#ef4444;margin-top:.6rem;">Attention : ce dossier nécessite une vigilance particulière avant validation. Prenez le temps de le lire : aucun délai de 48 h n'est promis au patient dans ce cas.</p>`;
   } else {
     html += `<span class="alerte-none">✅ Aucune alerte santé signalée</span>`;
+  }
+  // Texte libre saisi par le patient depuis son espace. Une case cochee dit
+  // qu'il y a une situation, pas ce qu'elle implique : sans ce paragraphe,
+  // le dieteticien recevait une etiquette sans contexte.
+  if (p.precisions_sante) {
+    html += `<div style="margin-top:.85rem;background:#fffbeb;border-left:3px solid #f59e0b;border-radius:8px;padding:.7rem .85rem;">
+      <div style="font-size:.72rem;font-weight:600;color:#92400e;margin-bottom:.3rem;">Précisions du patient</div>
+      <div style="font-size:.82rem;line-height:1.6;white-space:pre-wrap;">${escapeHtml(p.precisions_sante)}</div>
+    </div>`;
   }
   html += `</div>`;
 
@@ -806,7 +823,7 @@ async function chargerDonnees() {
         poids, taille, poids_objectif,
         objectif, activite,
         regime, allergies, aversions,
-        alertes_sante,
+        alertes_sante, precisions_sante,
         sport, sport_freq, sport_duree,
         travail, sommeil, hydratation, tabagisme, fringales,
         repas_matin, repas_midi, repas_soir, budget,
@@ -845,6 +862,7 @@ async function chargerDonnees() {
       allergies:   b.allergies || '',
       aversions:   b.aversions || '',
       alertes:     b.alertes_sante || [],
+      precisions_sante: b.precisions_sante || '',
       source:      b.prescriber_id ? 'prescripteur' : 'patient',
       statut:      b.statut === 'valide' || b.statut === 'valide_rpps' ? 'valide'
                  : b.statut === 'in_progress' || b.statut === 'attente_validation' ? 'en_cours'

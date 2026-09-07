@@ -138,3 +138,16 @@ Options -Indexes
   RewriteCond %{HTTP:X-Forwarded-Proto} !https
   RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]
 </IfModule>
+
+# ───────────────────────────────────────────────────────────────────────────
+#  5. PAGE D'ERREUR
+# ───────────────────────────────────────────────────────────────────────────
+#  Sans cette ligne, une adresse erronée affiche la page Apache par défaut :
+#  fond blanc, « Not Found » en anglais, aucun lien pour repartir. 404.html
+#  reprend l'identité du site et propose les entrées principales.
+ErrorDocument 404 /404.html
+
+#  Le 403 renvoie volontairement la même page : les fichiers bloqués en
+#  section 1 ne doivent pas se signaler par un message différent de celui
+#  d'une adresse inexistante.
+ErrorDocument 403 /404.html

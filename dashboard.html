@@ -32,7 +32,7 @@
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="js/supabase-init.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
-  <script defer src="js/core/auth.js?v=3"></script>
+  <script defer src="js/core/auth.js?v=4"></script>
   <script defer src="js/ui/cookies.js?v=5"></script>
   <style>
     * {
@@ -395,14 +395,19 @@
       display: block;
       margin-bottom: 0.4rem;
     }
+    /* Meme presentation pour le champ de precisions de sante. */
+    #santePrecisions,
     .habit-card textarea {
       width: 100%;
       border: 1px solid rgba(29,158,117,.2);
       border-radius: 8px;
       padding: 0.5rem;
-      font-size: 0.75rem;
+      font-size: 0.8rem;
       font-family: inherit;
+      line-height: 1.6;
       resize: vertical;
+      color: inherit;
+      background: var(--bg-card, #fff);
     }
 
     /* CHAT BULLE FLOTTANTE */
@@ -532,6 +537,12 @@
     .quiz-win-close{background:none;border:none;color:#fff;cursor:pointer;font-size:1rem;}
     .quiz-win-body{padding:1rem;overflow-y:auto;max-height:420px;}
 
+    /* Etiquettes des situations de sante declarees au bilan. */
+    .sante-tag {
+      display:inline-block; background:#fef3c7; color:#92400e;
+      border:1px solid rgba(146,64,14,.2); border-radius:999px;
+      padding:0.2rem 0.65rem; font-size:0.72rem; font-weight:500;
+    }
   </style>
   <meta name="robots" content="noindex, nofollow">
   </head>
@@ -643,12 +654,24 @@
           <span class="badge" style="background: rgba(255,255,255,.1); color: #5DCAA5;">Premium</span>
         </div>
         <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem;">
-          <div><div class="plan-price">29,90 €</div><div style="font-size: 0.7rem; opacity: 0.7;">Paiement unique · Livraison sous 48h · 24,90 € avec code partenaire</div></div>
+          <div><div class="plan-price">29,90 €</div><div style="font-size: 0.7rem; opacity: 0.7;" id="planDelai">Paiement unique · Livraison sous 48h · 24,90 € avec code partenaire</div></div>
           <button class="btn-primary" onclick="simulerAchatPlan()">Obtenir mon plan →</button>
         </div>
         <div style="margin-top: 1rem; font-size: 0.75rem; opacity: 0.8;">
           ✅ Plan 7 jours avec grammages précis · Signé RPPS · Macros par repas<br>
           ✅ Messagerie incluse 30 jours
+        </div>
+        <!-- Affiche quand le bilan signale une situation de santé. Le plan
+             reste demandable : c'est le délai qui s'adapte, pas le droit
+             d'être accompagné. -->
+        <div id="santeEncadre" style="display:none; margin-top:1rem; background:rgba(255,255,255,.08); border-radius:12px; padding:0.85rem; font-size:0.72rem; line-height:1.6;">
+          <strong>Votre dossier demande un examen attentif.</strong><br>
+          Vous avez signalé une situation de santé particulière au bilan. Votre plan
+          est établi par un diététicien qui prend le temps de lire votre dossier
+          avant de le construire : il n'est pas généré automatiquement, et aucun
+          délai de 48 h ne vous est promis. Complétez vos précisions dans
+          <a href="#" onclick="document.querySelector('.sidebar-item[data-section=&quot;profil&quot;]').click();return false;" style="color:#5DCAA5;font-weight:600;">Mon profil</a>
+          pour qu'il dispose du contexte utile.
         </div>
       </div>
       <div id="planUnlocked" class="card" style="display: none;">
@@ -840,6 +863,23 @@
           <div><strong>Ville :</strong> <span id="profilVille">—</span></div>
         </div>
       </div>
+      <!-- Situation de santé : les cases cochées au bilan ne disaient rien de
+           ce qu'elles impliquent, et le patient n'avait aucun endroit où
+           l'expliquer à son diététicien. -->
+      <div class="card">
+        <div class="card-header"><div class="card-title">🩺 Ma situation de santé</div></div>
+        <div id="santeSituations" style="display:flex; flex-wrap:wrap; gap:0.4rem; margin-bottom:0.9rem;"></div>
+        <label for="santePrecisions" style="display:block; font-size:0.8rem; font-weight:600; margin-bottom:0.35rem;">
+          Précisions pour mon diététicien
+        </label>
+        <p style="font-size:0.75rem; color:#6b7b74; margin-bottom:0.5rem;">
+          Traitements en cours, suivi médical, effets sur votre appétit ou vos horaires
+          de repas, contraintes particulières… Ces informations l'aident à adapter
+          votre plan. Elles ne sont visibles que par le diététicien chargé de votre dossier.
+        </p>
+        <textarea id="santePrecisions" rows="4" style="width:100%;" placeholder="Ex : TDAH diagnostiqué, traitement le matin qui coupe l'appétit jusqu'à 14 h, grignotages le soir…"></textarea>
+      </div>
+
       <div class="card">
         <div class="card-header"><div class="card-title">🍽️ Mes habitudes alimentaires</div><button class="btn-outline" onclick="sauvegarderHabitudes()">💾 Sauvegarder</button></div>
         <div class="habits-grid">
@@ -847,6 +887,10 @@
           <div class="habit-card"><label for="habitMidi">🥗 Déjeuner</label><textarea id="habitMidi" rows="2" placeholder="Ex: cantine, sandwich..."></textarea></div>
           <div class="habit-card"><label for="habitSoir">🍽 Dîner</label><textarea id="habitSoir" rows="2" placeholder="Ex: repas familial..."></textarea></div>
         </div>
+        <div id="habitudesRetour" style="display:none; margin-top:0.75rem; font-size:0.8rem; font-weight:500;"></div>
+        <p style="margin-top:0.5rem; font-size:0.72rem; color:#6b7b74;">
+          Le bouton « Sauvegarder » enregistre aussi vos précisions de santé.
+        </p>
       </div>
     </div>
 
@@ -951,8 +995,10 @@ async function simulerAchatPlan() {
       },
       body: JSON.stringify({
         bilan_id,
-        success_url: window.location.origin + '/nutri-platform/dashboard.html?payment=success',
-        cancel_url:  window.location.origin + '/nutri-platform/dashboard.html?payment=cancel',
+        // '/nutri-platform/' etait code en dur : correct sur GitHub Pages,
+        // faux sur le domaine OVH. urlSite() suit l'hebergement reel.
+        success_url: urlSite('dashboard.html?payment=success'),
+        cancel_url:  urlSite('dashboard.html?payment=cancel'),
       }),
     });
 
@@ -1064,16 +1110,251 @@ function ajouterPoidsHistorique() {
 }
 
 // ===== HABITUDES ALIMENTAIRES =====
-function chargerHabitudes() {
-  document.getElementById('habitMatin').value = localStorage.getItem('habitMatin') || '';
-  document.getElementById('habitMidi').value = localStorage.getItem('habitMidi') || '';
-  document.getElementById('habitSoir').value = localStorage.getItem('habitSoir') || '';
+// ===== DONNEES REELLES DU PATIENT =====
+//
+// Le dashboard affichait un patient fictif et rangeait les habitudes
+// alimentaires dans le localStorage du navigateur : rien ne remontait au
+// dieteticien, et tout disparaissait en changeant d'appareil.
+
+const LIBELLES_OBJECTIF = {
+  perte_poids:'Perte de poids', perte_gras:'Perte de gras',
+  prise_masse:'Prise de masse', reequilibrage:'Rééquilibrage',
+  equilibre:'Alimentation équilibrée', energie:'Améliorer mon énergie',
+  sante:'Prévention santé', sport_perf:'Performance sportive'
+};
+const LIBELLES_ACTIVITE = {
+  sedentaire:'Sédentaire', leger:'Légèrement actif',
+  modere:'Modérément actif', actif:'Actif', tres_actif:'Très actif'
+};
+const LIBELLES_REGIME = {
+  vegetarien:'Végétarien', vegan:'Vegan', sans_gluten:'Sans gluten',
+  sans_lactose:'Sans lactose', halal:'Halal', kasher:'Kasher'
+};
+// Libelles des cases cochees a l'etape « situations de sante » du bilan.
+const LIBELLES_ALERTE = {
+  grossesse:'Grossesse ou allaitement', tca:'Troubles du comportement alimentaire',
+  diabete:'Diabète sous traitement', insuffisance_renale:'Insuffisance rénale',
+  bariatrique:'Chirurgie bariatrique', allergies_severes:'Allergies multiples sévères',
+  medicaments:'Médicaments impactant le poids', antecedents:'Antécédents médicaux lourds',
+  hypothyroidie:'Hypothyroïdie', asthme:'Asthme ou pathologie respiratoire',
+  tdah:'TDAH / impulsivité alimentaire', tsa:'TSA / sélectivité alimentaire',
+  bipolarite:'Trouble de l’humeur', anemie:'Anémie ou carence en fer',
+  hypertension:'Hypertension artérielle', cholesterol:'Cholestérol ou triglycérides élevés',
+  fatigue:'Fatigue chronique', obesite:'Obésité diagnostiquée'
+};
+
+// Dernier bilan du patient : sert aussi de cible aux enregistrements.
+let BILAN_COURANT = null;
+
+function ecrire(id, valeur) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.textContent = (valeur === null || valeur === undefined || valeur === '') ? '—' : valeur;
 }
-function sauvegarderHabitudes() {
-  localStorage.setItem('habitMatin', document.getElementById('habitMatin').value);
-  localStorage.setItem('habitMidi', document.getElementById('habitMidi').value);
-  localStorage.setItem('habitSoir', document.getElementById('habitSoir').value);
-  alert('Habitudes sauvegardées ✓');
+
+function libelle(table, code) {
+  if (!code) return '';
+  return table[code] || code;
+}
+
+async function chargerDonneesPatient() {
+  if (!window._supa) return;
+  try {
+    const { data: { session } } = await window._supa.auth.getSession();
+    if (!session) return;
+    const uid = session.user.id;
+
+    const { data: profil } = await window._supa
+      .from('profiles').select('prenom, nom, email').eq('id', uid).maybeSingle();
+
+    const { data: bilans } = await window._supa
+      .from('bilans').select('*').eq('patient_id', uid)
+      .order('created_at', { ascending: false }).limit(1);
+
+    const bilan = (bilans && bilans[0]) || null;
+    BILAN_COURANT = bilan;
+
+    const prenom = (profil && profil.prenom) || (bilan && bilan.prenom) || '';
+    const nom    = (profil && profil.nom)    || (bilan && bilan.nom)    || '';
+    const email  = (profil && profil.email)  || session.user.email      || '';
+
+    // En-tete et salutation
+    if (prenom) {
+      ecrire('greetingName', prenom);
+      ecrire('profilPrenom', prenom);
+      const hName = document.getElementById('headerName');
+      if (hName) hName.textContent = prenom;
+    }
+    const ini = ((prenom[0] || '') + (nom[0] || '')).toUpperCase();
+    const hAvatar = document.getElementById('headerAvatar');
+    if (hAvatar && ini) hAvatar.textContent = ini;
+    if (prenom || nom) ecrire('dropdownName', (prenom + ' ' + nom).trim());
+    if (email) ecrire('dropdownEmail', email);
+
+    if (!bilan) {
+      // Compte cree sans bilan : le dire, plutot que d'afficher des tirets.
+      const vide = document.getElementById('bilanDetail');
+      if (vide) {
+        vide.innerHTML = '<p>Votre bilan nutritionnel n&rsquo;est pas encore rempli. '
+          + '<a href="bilan.html" style="color:#1D9E75;font-weight:600;">Le remplir maintenant &rarr;</a></p>';
+      }
+      return;
+    }
+
+    // Fiche « Mes informations »
+    ecrire('profilAge',    bilan.age);
+    ecrire('profilTaille', bilan.taille);
+    ecrire('profilPoids',  bilan.poids);
+    ecrire('profilVille',  bilan.ville);
+
+    // Bandeau de synthese
+    ecrire('infoObjectif', libelle(LIBELLES_OBJECTIF, bilan.objectif));
+    ecrire('infoActivite', libelle(LIBELLES_ACTIVITE, bilan.activite));
+    ecrire('infoRegime',   bilan.regime ? libelle(LIBELLES_REGIME, bilan.regime) : 'Sans restriction');
+
+    const imc = (bilan.poids && bilan.taille)
+      ? (bilan.poids / Math.pow(bilan.taille / 100, 2)).toFixed(1) : null;
+    ecrire('infoImc', imc);
+
+    // Detail du bilan
+    const detail = document.getElementById('bilanDetail');
+    if (detail) {
+      const lignes = [];
+      const obj = libelle(LIBELLES_OBJECTIF, bilan.objectif);
+      if (obj) {
+        const ecart = (bilan.poids && bilan.poids_objectif)
+          ? ' (' + Math.abs(bilan.poids - bilan.poids_objectif).toFixed(1) + ' kg d’écart avec votre objectif)'
+          : '';
+        lignes.push('<p><strong>Objectif :</strong> ' + escapeHtml(obj + ecart) + '</p>');
+      }
+      const act = libelle(LIBELLES_ACTIVITE, bilan.activite);
+      if (act) {
+        lignes.push('<p><strong>Activité :</strong> '
+          + escapeHtml(act + (bilan.sport ? ' — ' + bilan.sport : '')) + '</p>');
+      }
+      const contraintes = [
+        bilan.regime ? libelle(LIBELLES_REGIME, bilan.regime) : '',
+        bilan.allergies ? 'Allergies : ' + bilan.allergies : '',
+        bilan.aversions ? 'N’aime pas : ' + bilan.aversions : ''
+      ].filter(Boolean);
+      lignes.push('<p><strong>Contraintes :</strong> '
+        + escapeHtml(contraintes.length ? contraintes.join(' · ') : 'Aucune') + '</p>');
+      lignes.push('<p style="font-size:.75rem;color:#6b7b74;">Bilan du '
+        + escapeHtml(new Date(bilan.created_at).toLocaleDateString('fr-FR')) + '</p>');
+      detail.innerHTML = lignes.join('');
+    }
+
+    remplirHabitudes(bilan);
+    afficherSituationSante(bilan);
+
+  } catch (e) {
+    console.warn('[Dashboard patient] Chargement :', e.message);
+  }
+}
+
+/**
+ * Situation de sante : rappelle les cases cochees au bilan et ouvre un champ
+ * libre. Une case cochee signale une situation sans rien dire de ce qu'elle
+ * implique, et le patient n'avait aucun endroit ou l'expliquer.
+ */
+function afficherSituationSante(bilan) {
+  const alertes = (bilan && bilan.alertes_sante) || [];
+
+  const zone = document.getElementById('santeSituations');
+  if (zone) {
+    zone.innerHTML = alertes.length
+      ? alertes.map(a => '<span class="sante-tag">' + escapeHtml(libelle(LIBELLES_ALERTE, a)) + '</span>').join('')
+      : '<span style="font-size:.8rem;color:#6b7b74;">Aucune situation particulière signalée au bilan.</span>';
+  }
+
+  const champ = document.getElementById('santePrecisions');
+  if (champ) champ.value = (bilan && bilan.precisions_sante) || '';
+
+  // Une situation de sante demande une lecture attentive du dossier : la
+  // plateforme ne doit pas promettre 48 h dans ce cas.
+  const delai = document.getElementById('planDelai');
+  if (delai && alertes.length) {
+    delai.textContent = 'Paiement unique · Délai adapté à votre situation : '
+      + 'le diététicien étudie votre dossier avant d’établir le plan '
+      + '· 24,90 € avec code partenaire';
+  }
+  const encadre = document.getElementById('santeEncadre');
+  if (encadre && alertes.length) encadre.style.display = 'block';
+}
+
+function remplirHabitudes(bilan) {
+  const champs = { habitMatin:'repas_matin', habitMidi:'repas_midi', habitSoir:'repas_soir' };
+  Object.keys(champs).forEach(function (id) {
+    const el = document.getElementById(id);
+    if (el) el.value = (bilan && bilan[champs[id]]) || '';
+  });
+}
+
+function chargerHabitudes() {
+  // Repli hors ligne, le temps que Supabase reponde.
+  const el = id => document.getElementById(id);
+  if (el('habitMatin')) el('habitMatin').value = localStorage.getItem('habitMatin') || '';
+  if (el('habitMidi'))  el('habitMidi').value  = localStorage.getItem('habitMidi')  || '';
+  if (el('habitSoir'))  el('habitSoir').value  = localStorage.getItem('habitSoir')  || '';
+}
+
+/**
+ * Enregistre les habitudes alimentaires ET les precisions de sante dans le
+ * bilan. Elles ne quittaient jamais le navigateur : le dieteticien qui
+ * prepare le plan ne les voyait pas.
+ */
+async function sauvegarderHabitudes() {
+  const matin = document.getElementById('habitMatin').value.trim();
+  const midi  = document.getElementById('habitMidi').value.trim();
+  const soir  = document.getElementById('habitSoir').value.trim();
+  const champPrecisions = document.getElementById('santePrecisions');
+  const precisions = champPrecisions ? champPrecisions.value.trim() : null;
+
+  // Copie locale : la saisie survit a un rechargement, meme sans reseau.
+  localStorage.setItem('habitMatin', matin);
+  localStorage.setItem('habitMidi', midi);
+  localStorage.setItem('habitSoir', soir);
+
+  const retour = document.getElementById('habitudesRetour');
+  const dire = (texte, ok) => {
+    if (!retour) { alert(texte); return; }
+    retour.textContent = texte;
+    retour.style.color = ok ? '#0f6e56' : '#b91c1c';
+    retour.style.display = 'block';
+  };
+
+  if (!window._supa || !BILAN_COURANT || !BILAN_COURANT.id) {
+    dire('Enregistré sur cet appareil uniquement. Connectez-vous pour transmettre ces informations à votre diététicien.', false);
+    return;
+  }
+
+  const modifs = { repas_matin: matin, repas_midi: midi, repas_soir: soir };
+  if (champPrecisions) modifs.precisions_sante = precisions;
+
+  const { error } = await window._supa
+    .from('bilans').update(modifs).eq('id', BILAN_COURANT.id);
+
+  if (error) {
+    // La colonne precisions_sante peut manquer si sql/precisions-sante.sql
+    // n'a pas encore ete execute : on reessaie sans elle plutot que de
+    // perdre la saisie des habitudes.
+    if (/precisions_sante/.test(error.message || '')) {
+      const second = await window._supa.from('bilans')
+        .update({ repas_matin: matin, repas_midi: midi, repas_soir: soir })
+        .eq('id', BILAN_COURANT.id);
+      if (!second.error) {
+        Object.assign(BILAN_COURANT, { repas_matin: matin, repas_midi: midi, repas_soir: soir });
+        dire('Habitudes enregistrées. Les précisions de santé demandent une mise à jour de la base (sql/precisions-sante.sql).', false);
+        return;
+      }
+    }
+    console.warn('[Dashboard patient] Enregistrement :', error.message);
+    dire('Enregistrement impossible pour le moment. Réessayez dans un instant.', false);
+    return;
+  }
+
+  Object.assign(BILAN_COURANT, modifs);
+  dire('✓ Enregistré. Votre diététicien verra ces informations dans votre dossier.', true);
 }
 
 // ===== CHAT =====
@@ -1252,16 +1533,12 @@ function init() {
     if (forfait === 'aucun') { abBadge.textContent='Aucun'; abBadge.style.cssText='margin-left:auto;font-size:.65rem;background:rgba(107,114,128,.15);color:rgba(255,255,255,.4);border-radius:999px;padding:1px 7px;'; }
     else { abBadge.textContent='✓ Actif'; abBadge.style.cssText='margin-left:auto;font-size:.65rem;background:rgba(29,158,117,.2);color:#5DCAA5;border-radius:999px;padding:1px 7px;'; }
   }
-  document.getElementById('profilPrenom').textContent = localStorage.getItem('user_prenom') || 'Patient';
-  document.getElementById('infoObjectif').textContent = 'Perte de poids';
-  document.getElementById('infoActivite').textContent = 'Modérée';
-  document.getElementById('infoRegime').textContent = 'Sans restriction';
-  document.getElementById('infoImc').textContent = '23.5';
-  document.getElementById('profilAge').textContent = '34';
-  document.getElementById('profilTaille').textContent = '165';
-  document.getElementById('profilPoids').textContent = '64';
-  document.getElementById('profilVille').textContent = 'Angoulême';
-  document.getElementById('bilanDetail').innerHTML = `<p><strong>Objectif :</strong> Perte de poids (6 kg en 3 mois)</p><p><strong>Activité :</strong> 3 séances/semaine</p><p><strong>Contraintes :</strong> Aucune</p>`;
+  // Les valeurs affichees ici etaient ecrites en dur - 34 ans, 165 cm,
+  // 64 kg, Angouleme, IMC 23,5, « Perte de poids » - et s'affichaient a
+  // l'identique pour tous les comptes : un patient pouvait prendre ces
+  // donnees de demonstration pour les siennes. Elles viennent desormais du
+  // profil et du dernier bilan enregistres.
+  chargerDonneesPatient();
   if (localStorage.getItem('nutridoc_menus_abonne') === 'true') {
     const ml = document.getElementById('menusLocked'), ma = document.getElementById('menusActif');
     if(ml) ml.style.display='none'; if(ma) ma.style.display='block';

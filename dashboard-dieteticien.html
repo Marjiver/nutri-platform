@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/core/auth.js?v=3"></script>
+  <script defer src="js/core/auth.js?v=4"></script>
   <script defer src="js/ui/cookies.js?v=5"></script>
   <script defer src="js/ui/support.js"></script>
   <script defer src="js/utils/pdf-plan.js"></script>
@@ -1381,7 +1381,7 @@ function renderPatientsGrid(patients) {
       <div class="patient-notes" style="font-size:0.7rem; color:#6b7b74; margin-bottom:0.5rem;">${escapeHtml(p.notes)}</div>
       <div class="patient-actions">
         <button class="btn-validate" onclick="event.stopPropagation();validerPlan('${p.id}')">✓ Valider plan</button>
-        <button class="btn-view" onclick="event.stopPropagation();ouvrirDossier('${p.id}')">📋 Voir dossier</button>
+        <button class="btn-view" onclick="event.stopPropagation();voirDossierPatient('${p.id}')">📋 Voir dossier</button>
       </div>
     </div>
   `).join('');
@@ -1392,6 +1392,19 @@ function ouvrirDossier(id) {
   const patient = PATIENTS.find(p => p.id === id || p.plan_id === id);
   const targetId = patient?.plan_id || patient?.id || id;
   window.location.href = 'validation-plan.html?plan_id=' + targetId;
+}
+
+/**
+ * Ouvre la fiche du patient : identité, santé, alimentation, activité,
+ * objectifs. Le bouton « Voir dossier » menait jusqu'ici à l'assistant de
+ * validation, comme le clic sur la carte — dossier-patient.html, qui affiche
+ * réellement ce dossier, n'était atteignable depuis aucune page.
+ *
+ * PATIENTS.id vient de bilans.id : c'est exactement le bilan_id attendu.
+ */
+function voirDossierPatient(id) {
+  if (!id) { showToast('Dossier introuvable.'); return; }
+  window.location.href = 'dossier-patient.html?bilan_id=' + encodeURIComponent(id);
 }
 function _ouvrirDossier_orig(id) {
   const p = PATIENTS.find(x => x.id === id);
