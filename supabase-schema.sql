@@ -242,7 +242,11 @@ CREATE POLICY "diet voit les demandes"   ON queue_plans
 CREATE POLICY "diet met à jour demande"  ON queue_plans
   FOR UPDATE USING (auth.uid() = dietitian_id OR dietitian_id IS NULL);
 
-CREATE OR REPLACE VIEW queue_metrics AS
+-- security_invoker : la vue applique la RLS de l'appelant au lieu des droits
+-- de son propriétaire. Sans cette option, elle contourne la RLS de queue_plans.
+-- À garder dans le CREATE : un CREATE OR REPLACE sans WITH efface l'option.
+-- Voir sql/2026-10-01-vues-security-invoker.sql.
+CREATE OR REPLACE VIEW queue_metrics WITH (security_invoker = true) AS
 SELECT
   count(*) FILTER (WHERE statut = 'pending')   AS pending_count,
   count(*) FILTER (WHERE statut = 'accepted')  AS accepted_count,
@@ -254,6 +258,9 @@ SELECT
     AND created_at < now() - INTERVAL '4 hours') AS overdue_count
 FROM queue_plans
 WHERE created_at > now() - INTERVAL '7 days';
+
+REVOKE ALL ON queue_metrics FROM anon, authenticated;
+GRANT SELECT ON queue_metrics TO authenticated;
 
 -- ── 7. CRM PRESCRIPTEURS (sans photos) ──────────────────────
 CREATE TABLE IF NOT EXISTS clients_prescripteur (
@@ -481,7 +488,8 @@ CREATE INDEX IF NOT EXISTS idx_queue_partenaire ON queue_plans(partenaire_id, st
 CREATE INDEX IF NOT EXISTS idx_queue_batch ON queue_plans(batch_id);
 
 -- Vue pour le dashboard diét. : file d'attente priorisée
-CREATE OR REPLACE VIEW v_queue_prioritaire AS
+-- security_invoker : même raison que queue_metrics, la RLS de queue_plans s'applique.
+CREATE OR REPLACE VIEW v_queue_prioritaire WITH (security_invoker = true) AS
 SELECT
   q.*,
   CASE
@@ -494,6 +502,9 @@ SELECT
 FROM queue_plans q
 WHERE q.statut IN ('pending', 'accepted', 'in_progress')
 ORDER BY q.priorite DESC, q.created_at ASC;
+
+REVOKE ALL ON v_queue_prioritaire FROM anon, authenticated;
+GRANT SELECT ON v_queue_prioritaire TO authenticated;
 
 -- RLS partenaires_b2b
 ALTER TABLE partenaires_b2b ENABLE ROW LEVEL SECURITY;

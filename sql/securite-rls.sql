@@ -294,6 +294,9 @@ CREATE POLICY "diet marque alerte lue" ON public.alertes
 --  agrégats, mais la règle vaut pour toute vue ajoutée plus tard.
 --  security_invoker (PostgreSQL 15+, ce qui est le cas sur Supabase) rétablit
 --  l'application de la RLS de l'appelant.
+--  Ce réglage s'était perdu (un CREATE OR REPLACE VIEW sans WITH l'efface) et
+--  trois autres vues avaient le même défaut : voir
+--  sql/2026-10-01-vues-security-invoker.sql.
 DO $blk$
 BEGIN
   IF to_regclass('public.queue_metrics') IS NOT NULL THEN
