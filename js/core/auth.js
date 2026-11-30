@@ -53,6 +53,29 @@ let MODE_SUPA = false;
 window._supa     = _supa;
 window.MODE_SUPA = MODE_SUPA;
 
+/* ─────────────────────────────────────────────────────────────
+   1 bis. URL DE RETOUR DES EMAILS SUPABASE
+   ───────────────────────────────────────────────────────────── */
+/**
+ * Construit une URL absolue vers une page du site.
+ *
+ * Les emails Supabase (confirmation d'inscription, reinitialisation de mot
+ * de passe) etaient construits sur `window.location.origin` seul. Sur
+ * GitHub Pages le site vit dans un sous-repertoire — marjiver.github.io
+ * /nutri-platform/ — et `origin` s'arrete au domaine : le lien envoye par
+ * courriel pointait donc vers marjiver.github.io/page.html, qui n'existe
+ * pas. C'est l'erreur 404 rencontree en cliquant sur « Reset Password ».
+ *
+ * On repart du repertoire de la page courante : « / » sur le domaine OVH,
+ * « /nutri-platform/ » sur GitHub Pages. Les deux hebergements marchent
+ * sans configuration.
+ */
+function urlSite(page) {
+  var repertoire = window.location.pathname.replace(/\/[^/]*$/, '/');
+  return window.location.origin + repertoire + String(page || '').replace(/^\//, '');
+}
+window.urlSite = urlSite;
+
 // Identifiants exposes pour les modules qui appellent les Edge Functions
 // (js/utils/email.js notamment). Ils cherchaient window._supabaseKey, qui
 // n'etait defini nulle part : l'envoi d'emails repartait donc en mode demo.
@@ -217,7 +240,10 @@ async function deconnecter() {
 async function reinitialiserMotDePasse(email) {
   if (!_supa) return { error: { message: 'Supabase non configuré' } };
   const { error } = await _supa.auth.resetPasswordForEmail(email, {
-    redirectTo: window.location.origin + '/login.html?reset=1',
+    // nouveau-mot-de-passe.html : le lien pointait sur login.html, qui ne
+    // sait pas traiter un jeton de recuperation — l'utilisateur revenait sur
+    // le formulaire de connexion sans pouvoir changer son mot de passe.
+    redirectTo: urlSite('nouveau-mot-de-passe.html'),
   });
   return { error };
 }
@@ -245,7 +271,7 @@ async function inscrirePatient(email, password, bilanData = {}) {
     email,
     password,
     options: {
-      emailRedirectTo: window.location.origin + '/dashboard.html',
+      emailRedirectTo: urlSite('dashboard.html'),
       data: {
         prenom: bilanData.prenom || '',
         nom:    bilanData.nom    || '',
@@ -315,7 +341,7 @@ async function inscrireDieteticien(payload) {
     email:    payload.email,
     password: payload.password,
     options: {
-      emailRedirectTo: window.location.origin + '/dietitian.html',
+      emailRedirectTo: urlSite('dietitian.html'),
       data: {
         prenom: payload.prenom,
         nom:    payload.nom,
@@ -377,7 +403,7 @@ async function inscrirePrescripteur(payload) {
     email:    payload.email,
     password: payload.password,
     options: {
-      emailRedirectTo: window.location.origin + '/prescripteur-dashboard.html',
+      emailRedirectTo: urlSite('prescripteur-dashboard.html'),
       data: {
         prenom: payload.prenom,
         nom:    payload.nom,

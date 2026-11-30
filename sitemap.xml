@@ -119,13 +119,6 @@
     <priority>0.3</priority>
   </url>
 
-  <url>
-    <loc>https://nutridoc.calidoc-sante.fr/cgu-partenaires.html</loc>
-    <lastmod>2026-04-14</lastmod>
-    <changefreq>yearly</changefreq>
-    <priority>0.3</priority>
-  </url>
-
 </urlset>
 
 <!-- ═══════════════════════════════════════════════════════════
@@ -135,6 +128,7 @@
        prescripteur-*.html, gestion-*.html
      - Pages admin : admin.html, statistiques-admin.html,
        api-documentation.html, backup-restore.html, webhooks.html
-     - Pages système : offline.html, seo.html
+     - Pages système : offline.html, seo.html, 404.html,
+       nouveau-mot-de-passe.html
      - Pages coming soon : partenaire-crm.html, compta-partenaire.html
      ═══════════════════════════════════════════════════════════ -->

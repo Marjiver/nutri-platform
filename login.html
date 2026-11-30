@@ -313,6 +313,14 @@
       text-decoration: none;
     }
     .login-footer a:hover { text-decoration: underline; }
+    /* Second lien du bloc « pas encore de compte » : une ligne à part,
+       plus discrète que l'appel principal au bilan. */
+    .login-footer a.lien-secondaire {
+      display: block;
+      margin-top: 0.5rem;
+      font-size: 0.75rem;
+      color: #6b7b74;
+    }
     .login-divider {
       margin: 1rem 0;
       border: none;
@@ -583,7 +591,7 @@
     <div class="header-left">
       <a href="index.html" class="nd-logo">Nutri<em>Doc</em></a>
       <nav class="nd-nav">
-        <a href="index.html#objectifs" class="nd-navlink">Objectifs</a>
+        <a href="index.html#comment" class="nd-navlink">Comment ça marche</a>
         <a href="index.html#tarifs" class="nd-navlink">Tarifs</a>
         <a href="faq.html" class="nd-navlink">FAQ</a>
       </nav>
@@ -749,7 +757,7 @@
 
 <!-- CORRECTION : Supabase chargé AVANT le script de la page -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="js/core/auth.js?v=3"></script>
+<script src="js/core/auth.js?v=4"></script>
 <script>
 
   // ========== GESTION PROFIL PERSISTANT ==========
@@ -774,7 +782,12 @@
         else tab.classList.remove('active');
       });
       const inscriptions = {
-        patient: '<a href="bilan.html">Pas encore de compte ? Commencer le bilan →</a>',
+        // Le bilan reste l'entrée principale (il crée le compte à la fin),
+        // mais inscription-patient.html — page d'inscription complète et
+        // fonctionnelle — n'était liée depuis nulle part : un patient qui
+        // veut seulement un compte n'avait aucun chemin.
+        patient: '<a href="bilan.html">Pas encore de compte ? Commencer le bilan →</a>'
+               + '<a href="inscription-patient.html" class="lien-secondaire">Ou créer un compte sans faire le bilan →</a>',
         dietitian: '<a href="inscription-dieteticien.html">Pas encore inscrit ? Créer un compte diét. →</a>',
         prescriber: '<a href="inscription-prescripteur.html">Pas encore inscrit ? Créer un compte prescripteur →</a>'
       };

@@ -214,7 +214,10 @@ GRANT EXECUTE ON FUNCTION public.nd_prendre_en_charge(uuid) TO authenticated;
 
 
 -- -- 7. Vue de pilotage -----------------------------------------------------
-CREATE OR REPLACE VIEW public.v_affectation AS
+-- security_invoker : la vue applique la RLS de bilans à l'appelant. Sans
+-- cette option, elle s'exécute avec les droits de son propriétaire et expose
+-- les bilans à tout le monde, visiteurs anonymes compris.
+CREATE OR REPLACE VIEW public.v_affectation WITH (security_invoker = true) AS
 SELECT
   b.id, b.prenom, b.nom, b.ville, b.code_postal, b.departement,
   b.statut, b.created_at, b.assigned_at, b.dietitian_id,
@@ -227,6 +230,9 @@ SELECT
   GREATEST(0, EXTRACT(EPOCH FROM (b.assigned_at + INTERVAL '24 hours' - now())) / 3600)::numeric(6,1)
     AS heures_avant_bascule
 FROM public.bilans b;
+
+REVOKE ALL ON public.v_affectation FROM anon, authenticated;
+GRANT SELECT ON public.v_affectation TO authenticated;
 
 COMMENT ON VIEW public.v_affectation IS
   'Etat d''affectation de chaque bilan et delai avant bascule nationale.';

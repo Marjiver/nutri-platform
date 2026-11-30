@@ -47,7 +47,11 @@ ALTER TABLE public.bilans ADD CONSTRAINT bilans_date_naissance_check
 --
 -- La colonne `age` existante reste l'âge AU MOMENT DU BILAN, ce qui est
 -- l'information juste pour un bilan daté. La vue donne l'âge d'aujourd'hui.
-CREATE OR REPLACE VIEW public.v_bilans_age AS
+--
+-- security_invoker : la vue applique la RLS de bilans à l'appelant. Sans
+-- cette option, elle s'exécute avec les droits de son propriétaire et expose
+-- les bilans à tout le monde, visiteurs anonymes compris.
+CREATE OR REPLACE VIEW public.v_bilans_age WITH (security_invoker = true) AS
 SELECT
   b.*,
   CASE
@@ -55,6 +59,9 @@ SELECT
     ELSE date_part('year', age(b.date_naissance))::int
   END AS age_courant
 FROM public.bilans b;
+
+REVOKE ALL ON public.v_bilans_age FROM anon, authenticated;
+GRANT SELECT ON public.v_bilans_age TO authenticated;
 
 COMMENT ON VIEW public.v_bilans_age IS
   'Bilans avec age_courant recalcule a la lecture depuis date_naissance.';

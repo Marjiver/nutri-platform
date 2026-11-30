@@ -31,7 +31,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
   <link rel="stylesheet" href="css/home.css"/>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script defer src="js/core/auth.js?v=3"></script>
+  <script defer src="js/core/auth.js?v=4"></script>
   <script defer src="js/ui/cookies.js?v=5"></script>
 
   <style>
@@ -656,6 +656,14 @@
 <script>
 window.addEventListener('scroll', () => {
   document.getElementById('scrollTopBtn')?.classList.toggle('visible', window.scrollY > 300);
+});
+
+// Menu « Se connecter » : la fonction manquait sur cette page, le bouton
+// ne faisait rien. Même comportement que sur les pages d'accueil.
+window.toggleConn = () => document.getElementById('ndConnMenu')?.classList.toggle('open');
+document.addEventListener('click', (e) => {
+  const w = document.getElementById('ndConnWrap'), m = document.getElementById('ndConnMenu');
+  if (w && m && !w.contains(e.target)) m.classList.remove('open');
 });
 </script>
 </body>

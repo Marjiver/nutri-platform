@@ -103,6 +103,37 @@ CREATE TABLE IF NOT EXISTS profiles (
 ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "user voit son profil" ON profiles
   FOR ALL USING (auth.uid() = id);
+-- Les colonnes sensibles (role, credits, formule, statut_rpps...) sont
+-- protégées par le déclencheur profiles_verrou_privileges, en fin de fichier.
+
+-- Fonctions de contrôle utilisées par les politiques RLS. SECURITY DEFINER :
+-- une politique sur une table ne peut pas relire profiles elle-même sans
+-- récursion. search_path fixé : sans lui, une fonction SECURITY DEFINER peut
+-- être détournée par un objet homonyme placé dans un autre schéma.
+-- Telles qu'en base au 01/10/2026 (elles n'étaient décrites nulle part dans
+-- le dépôt).
+CREATE OR REPLACE FUNCTION public.est_admin()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $fn$
+  select exists (select 1 from public.profiles where id = auth.uid() and role = 'admin');
+$fn$;
+
+-- Diététicien dont le RPPS a été validé. Depuis le 01/10/2026, seule
+-- l'administratrice (ou un traitement serveur) peut poser ce statut.
+CREATE OR REPLACE FUNCTION public.est_diet_verifie()
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path TO 'public'
+AS $fn$
+  select exists (
+    select 1 from public.profiles
+    where id = auth.uid()
+      and role = 'dietitian'
+      and coalesce(statut_rpps, '') in ('verifie_auto', 'verifie_manuel')
+  );
+$fn$;
 
 -- ── 2. BILANS ────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS bilans (
@@ -237,12 +268,26 @@ CREATE POLICY "patient voit sa demande"  ON queue_plans
   FOR SELECT USING (auth.uid() = patient_id);
 CREATE POLICY "patient crée une demande" ON queue_plans
   FOR INSERT WITH CHECK (auth.uid() = patient_id);
+-- Diététiciens vérifiés seulement. Avant le 01/10/2026, ces deux règles
+-- s'appliquaient à tous (visiteurs anonymes compris) avec « dietitian_id IS
+-- NULL » : toute demande libre était lisible et modifiable par n'importe qui.
+-- Voir sql/2026-10-01-securite-lot1-profils-file.sql.
 CREATE POLICY "diet voit les demandes"   ON queue_plans
-  FOR SELECT USING (auth.uid() = dietitian_id OR dietitian_id IS NULL);
+  FOR SELECT TO authenticated
+  USING (public.est_diet_verifie()
+         AND (dietitian_id = (SELECT auth.uid()) OR dietitian_id IS NULL));
 CREATE POLICY "diet met à jour demande"  ON queue_plans
-  FOR UPDATE USING (auth.uid() = dietitian_id OR dietitian_id IS NULL);
+  FOR UPDATE TO authenticated
+  USING (public.est_diet_verifie()
+         AND (dietitian_id = (SELECT auth.uid()) OR dietitian_id IS NULL))
+  -- On ne peut s'attribuer une demande qu'à soi-même.
+  WITH CHECK (public.est_diet_verifie() AND dietitian_id = (SELECT auth.uid()));
 
-CREATE OR REPLACE VIEW queue_metrics AS
+-- security_invoker : la vue applique la RLS de l'appelant au lieu des droits
+-- de son propriétaire. Sans cette option, elle contourne la RLS de queue_plans.
+-- À garder dans le CREATE : un CREATE OR REPLACE sans WITH efface l'option.
+-- Voir sql/2026-10-01-vues-security-invoker.sql.
+CREATE OR REPLACE VIEW queue_metrics WITH (security_invoker = true) AS
 SELECT
   count(*) FILTER (WHERE statut = 'pending')   AS pending_count,
   count(*) FILTER (WHERE statut = 'accepted')  AS accepted_count,
@@ -254,6 +299,9 @@ SELECT
     AND created_at < now() - INTERVAL '4 hours') AS overdue_count
 FROM queue_plans
 WHERE created_at > now() - INTERVAL '7 days';
+
+REVOKE ALL ON queue_metrics FROM anon, authenticated;
+GRANT SELECT ON queue_metrics TO authenticated;
 
 -- ── 7. CRM PRESCRIPTEURS (sans photos) ──────────────────────
 CREATE TABLE IF NOT EXISTS clients_prescripteur (
@@ -358,55 +406,72 @@ CREATE TABLE IF NOT EXISTS email_templates (
 );
 
 -- ── 14. TRIGGERS ─────────────────────────────────────────────
+-- Création du profil à l'inscription. Les métadonnées viennent du navigateur
+-- (options.data de auth.signUp) : on ne leur fait pas confiance pour ce qui
+-- donne des droits. Le rôle est borné à trois valeurs ('admin' s'accorde à la
+-- main, voir sql/acces-admin.sql) ; la formule démarre à 'essentiel' et les
+-- crédits à 0, l'inscription étant gratuite.
+-- Voir sql/2026-10-01-securite-lot1-profils-file.sql.
 CREATE OR REPLACE FUNCTION handle_new_user()
-RETURNS TRIGGER AS $$
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
   v_code text;
+  v_role text;
 BEGIN
   -- Générer un code parrainage unique
   v_code := UPPER(SUBSTRING(MD5(NEW.id::text || NOW()::text), 1, 8));
 
-  INSERT INTO profiles (
-    id, role, prenom, nom, email, tel, rpps, specialite,
-    cabinet, profession, siret, formule, pack,
+  v_role := lower(COALESCE(NEW.raw_user_meta_data->>'role', 'patient'));
+  IF v_role NOT IN ('patient', 'dietitian', 'prescriber') THEN
+    v_role := 'patient';
+  END IF;
+
+  INSERT INTO public.profiles (
+    id, role, prenom, nom, email, tel,
+    rpps, specialite, cabinet, profession, siret,
+    formule, pack, credits, credits_total,
     code_parrainage, statut, created_at
   )
   VALUES (
     NEW.id,
-    COALESCE(NEW.raw_user_meta_data->>'role', 'patient'),
+    v_role,
     COALESCE(NEW.raw_user_meta_data->>'prenom', ''),
     COALESCE(NEW.raw_user_meta_data->>'nom', ''),
     NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'tel', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'rpps', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'specialite', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'cabinet', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'profession', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'siret', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'formule', 'essentiel'),
-    COALESCE(NEW.raw_user_meta_data->>'pack', NULL),
+    NEW.raw_user_meta_data->>'tel',
+    NEW.raw_user_meta_data->>'rpps',
+    NEW.raw_user_meta_data->>'specialite',
+    NEW.raw_user_meta_data->>'cabinet',
+    NEW.raw_user_meta_data->>'profession',
+    NEW.raw_user_meta_data->>'siret',
+    'essentiel',
+    NULLIF(NEW.raw_user_meta_data->>'pack', ''),
+    0, 0,
     v_code,
     'actif',
     NOW()
   )
   ON CONFLICT (id) DO UPDATE SET
-    prenom     = COALESCE(EXCLUDED.prenom, profiles.prenom),
-    nom        = COALESCE(EXCLUDED.nom, profiles.nom),
-    tel        = COALESCE(EXCLUDED.tel, profiles.tel),
-    rpps       = COALESCE(EXCLUDED.rpps, profiles.rpps),
+    prenom     = COALESCE(EXCLUDED.prenom,     profiles.prenom),
+    nom        = COALESCE(EXCLUDED.nom,        profiles.nom),
+    tel        = COALESCE(EXCLUDED.tel,        profiles.tel),
+    rpps       = COALESCE(EXCLUDED.rpps,       profiles.rpps),
     specialite = COALESCE(EXCLUDED.specialite, profiles.specialite),
-    cabinet    = COALESCE(EXCLUDED.cabinet, profiles.cabinet),
+    cabinet    = COALESCE(EXCLUDED.cabinet,    profiles.cabinet),
     profession = COALESCE(EXCLUDED.profession, profiles.profession),
-    siret      = COALESCE(EXCLUDED.siret, profiles.siret),
-    formule    = COALESCE(EXCLUDED.formule, profiles.formule),
-    pack       = COALESCE(EXCLUDED.pack, profiles.pack);
+    siret      = COALESCE(EXCLUDED.siret,      profiles.siret),
+    pack       = COALESCE(EXCLUDED.pack,       profiles.pack);
   RETURN NEW;
 EXCEPTION WHEN OTHERS THEN
   -- Ne jamais bloquer la création du compte Auth en cas d'erreur profil
   RAISE WARNING 'handle_new_user error: %', SQLERRM;
   RETURN NEW;
 END;
-$$ LANGUAGE plpgsql SECURITY DEFINER;
+$$;
 
 DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
 CREATE TRIGGER on_auth_user_created
@@ -481,7 +546,8 @@ CREATE INDEX IF NOT EXISTS idx_queue_partenaire ON queue_plans(partenaire_id, st
 CREATE INDEX IF NOT EXISTS idx_queue_batch ON queue_plans(batch_id);
 
 -- Vue pour le dashboard diét. : file d'attente priorisée
-CREATE OR REPLACE VIEW v_queue_prioritaire AS
+-- security_invoker : même raison que queue_metrics, la RLS de queue_plans s'applique.
+CREATE OR REPLACE VIEW v_queue_prioritaire WITH (security_invoker = true) AS
 SELECT
   q.*,
   CASE
@@ -494,6 +560,9 @@ SELECT
 FROM queue_plans q
 WHERE q.statut IN ('pending', 'accepted', 'in_progress')
 ORDER BY q.priorite DESC, q.created_at ASC;
+
+REVOKE ALL ON v_queue_prioritaire FROM anon, authenticated;
+GRANT SELECT ON v_queue_prioritaire TO authenticated;
 
 -- RLS partenaires_b2b
 ALTER TABLE partenaires_b2b ENABLE ROW LEVEL SECURITY;
@@ -509,3 +578,91 @@ CREATE TRIGGER on_auth_user_confirmed
   FOR EACH ROW
   WHEN (OLD.email_confirmed_at IS NULL AND NEW.email_confirmed_at IS NOT NULL)
   EXECUTE PROCEDURE handle_new_user();
+
+-- ── VERROU DES COLONNES SENSIBLES DE PROFILES ───────────────────────────────
+-- Sans lui, la règle « user voit son profil » (FOR ALL, sans restriction de
+-- colonnes) laisse chacun se donner role='admin', des crédits, une formule ou
+-- un statut RPPS vérifié. Pour les requêtes venant du site (anon /
+-- authenticated), les colonnes sensibles reprennent silencieusement leur
+-- ancienne valeur ; l'administratrice, le SQL Editor, les fonctions serveur
+-- (service_role) et Supabase Auth gardent la main.
+-- Voir sql/2026-10-01-securite-lot1-profils-file.sql.
+
+-- Colonnes protégées par le verrou, présentes en base mais pas toujours
+-- déclarées plus haut (certaines viennent de sql/verification-comptes.sql).
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS credits_total     int DEFAULT 0;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS siret_verifie     boolean DEFAULT false;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS stripe_account_id text;
+ALTER TABLE profiles ADD COLUMN IF NOT EXISTS stripe_nom_match  boolean;
+
+-- SECURITY INVOKER (par défaut) : c'est ce qui permet de lire dans
+-- current_user le rôle réel de l'appelant.
+CREATE OR REPLACE FUNCTION public.verrou_privileges_profil()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = public
+AS $fn$
+BEGIN
+  IF current_user NOT IN ('anon', 'authenticated') OR public.est_admin() THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'UPDATE' THEN
+    NEW.role                := OLD.role;
+    NEW.statut              := OLD.statut;
+    NEW.formule             := OLD.formule;
+    NEW.niveau_abo          := OLD.niveau_abo;
+    NEW.abo_debut           := OLD.abo_debut;
+    NEW.abo_fin             := OLD.abo_fin;
+    NEW.mode_pilote         := OLD.mode_pilote;
+    NEW.objectifs_autorises := OLD.objectifs_autorises;
+    NEW.credits             := OLD.credits;
+    NEW.credits_total       := OLD.credits_total;
+    NEW.credits_parrainage  := OLD.credits_parrainage;
+    NEW.parrain_id          := OLD.parrain_id;
+    NEW.code_parrainage     := OLD.code_parrainage;
+    NEW.siret_verifie       := OLD.siret_verifie;
+    NEW.stripe_account_id   := OLD.stripe_account_id;
+    NEW.stripe_nom_match    := OLD.stripe_nom_match;
+    NEW.email_verified_at   := OLD.email_verified_at;
+    -- Le statut RPPS ne monte jamais à l'initiative de l'utilisateur ;
+    -- changer de numéro RPPS le remet en attente de validation.
+    IF NEW.rpps IS DISTINCT FROM OLD.rpps THEN
+      NEW.statut_rpps := 'en_attente';
+    ELSE
+      NEW.statut_rpps := OLD.statut_rpps;
+    END IF;
+
+  ELSE  -- INSERT direct depuis le site (profil manquant)
+    IF NEW.role IS NULL OR NEW.role NOT IN ('patient', 'dietitian', 'prescriber') THEN
+      NEW.role := 'patient';
+    END IF;
+    NEW.statut              := 'actif';
+    NEW.formule             := 'essentiel';
+    NEW.niveau_abo          := 'gratuit';
+    NEW.abo_debut           := NULL;
+    NEW.abo_fin             := NULL;
+    NEW.mode_pilote         := false;
+    NEW.objectifs_autorises := NULL;
+    NEW.credits             := 0;
+    NEW.credits_total       := 0;
+    NEW.credits_parrainage  := 0;
+    NEW.parrain_id          := NULL;
+    NEW.statut_rpps         := 'en_attente';
+    NEW.siret_verifie       := false;
+    NEW.stripe_account_id   := NULL;
+    NEW.stripe_nom_match    := NULL;
+    NEW.email_verified_at   := NULL;
+  END IF;
+
+  RETURN NEW;
+END;
+$fn$;
+
+REVOKE ALL ON FUNCTION public.verrou_privileges_profil() FROM public, anon, authenticated;
+
+DROP TRIGGER IF EXISTS profiles_verrou_privileges ON profiles;
+CREATE TRIGGER profiles_verrou_privileges
+  BEFORE INSERT OR UPDATE ON profiles
+  FOR EACH ROW EXECUTE FUNCTION public.verrou_privileges_profil();

@@ -308,6 +308,25 @@ tbody tr:hover td{background:#fafcfa}
     <button class="nav-item" onclick="showPage('settings')">
       <span class="nav-icon">⚙</span> Paramètres
     </button>
+
+    <!-- Ces quatre outils existaient mais n'étaient atteignables depuis
+         aucune page : ils ne se renvoyaient qu'entre eux. -->
+    <div class="sidebar-section">Outils</div>
+    <a class="nav-item" href="statistiques-admin.html" style="text-decoration:none;">
+      <span class="nav-icon">📈</span> Statistiques
+    </a>
+    <a class="nav-item" href="seo.html" style="text-decoration:none;">
+      <span class="nav-icon">🔍</span> SEO
+    </a>
+    <a class="nav-item" href="webhooks.html" style="text-decoration:none;">
+      <span class="nav-icon">🔗</span> Webhooks
+    </a>
+    <a class="nav-item" href="backup-restore.html" style="text-decoration:none;">
+      <span class="nav-icon">💾</span> Sauvegarde &amp; restauration
+    </a>
+    <a class="nav-item" href="api-documentation.html" style="text-decoration:none;">
+      <span class="nav-icon">📘</span> Documentation API
+    </a>
   </nav>
 
   <div class="sidebar-footer">
@@ -1213,7 +1232,7 @@ function fermerMenu() {
 document.addEventListener('keydown', e => { if (e.key === 'Escape') fermerMenu(); });
 
 // ── NAVIGATION ────────────────────────────────────────────────
-function showPage(id) {
+function showPage(id, majAdresse) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('page-' + id)?.classList.add('active');
@@ -1230,7 +1249,21 @@ function showPage(id) {
   };
   document.getElementById('topbarTitle').textContent = TITLES[id] || id;
   fermerMenu();   // sur mobile, on referme le menu après le choix
+
+  // La section choisie est inscrite dans l'adresse : les pages outils
+  // (statistiques, SEO, webhooks, sauvegarde) peuvent ainsi renvoyer
+  // directement sur admin.html#settings ou admin.html#patients.
+  if (majAdresse !== false && location.hash !== '#' + id) {
+    history.replaceState(null, '', '#' + id);
+  }
 }
+
+// Ouverture directe d'une section quand l'adresse contient un fragment.
+function ouvrirSectionDepuisAdresse() {
+  const id = decodeURIComponent((location.hash || '').replace('#', ''));
+  if (id && document.getElementById('page-' + id)) showPage(id, false);
+}
+window.addEventListener('hashchange', ouvrirSectionDepuisAdresse);
 
 // ── DATE ──────────────────────────────────────────────────────
 function initDate() {
@@ -1908,11 +1941,12 @@ document.addEventListener('DOMContentLoaded', () => {
   renderTables();
   renderActivity();
   renderQueueGauge();
+  ouvrirSectionDepuisAdresse();
 });
 </script>
   <!-- Authentification réelle : Supabase + rôle admin vérifié en base -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script src="js/core/auth.js?v=3"></script>
+  <script src="js/core/auth.js?v=4"></script>
   <script src="js/admin/admin-auth.js"></script>
   <script src="js/utils/error-handler.js?v=2"></script>
 
