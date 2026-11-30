@@ -2,6 +2,12 @@
 --  NutriDoc — Durcissement de sécurité (RLS + élévation de privilèges)
 --  Script idempotent : relançable sans risque.
 --
+--  ⚠ ÉTAT AU 01/10/2026 : ce script n'avait jamais été appliqué en base.
+--    L'audit de sécurité du 01/10/2026 le reprend par lots (fichiers
+--    sql/2026-10-01-*) : les sections 1 et 3 sont remplacées, la section 5
+--    est traitée par sql/2026-10-01-vues-security-invoker.sql, les autres
+--    seront revues par les lots suivants. Ne pas l'exécuter en entier.
+--
 --  ⚠ À exécuter dans le SQL Editor Supabase du projet phgjpwaptrrjonoimmne.
 --    Lire chaque section avant de lancer : les blocs 3 et 4 resserrent des
 --    accès dont dépend peut-être l'espace diététicien.
@@ -52,167 +58,13 @@
 --  propriétaire. Seul un administrateur, ou un traitement hors session
 --  (service_role / SQL Editor, où auth.uid() est NULL), peut les écrire.
 
--- Colonnes possiblement absentes selon l'ancienneté du schéma déployé.
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS niveau_abo text DEFAULT 'gratuit';
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS abo_debut  timestamptz;
-ALTER TABLE public.profiles ADD COLUMN IF NOT EXISTS abo_fin    timestamptz;
-
--- est_admin() existe déjà en base (SECURITY DEFINER, pour éviter la récursion
--- d'une politique sur profiles qui interroge profiles). On la recrée en
--- épinglant search_path : sans ce SET, un rôle capable de créer un schéma
--- peut détourner la résolution des noms à l'intérieur d'une fonction
--- SECURITY DEFINER et lui faire répondre ce qu'il veut.
-CREATE OR REPLACE FUNCTION public.est_admin()
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $fn$
-  SELECT EXISTS (
-    SELECT 1 FROM public.profiles
-    WHERE id = auth.uid() AND role = 'admin'
-  );
-$fn$;
-
--- Même chose pour les autres rôles : évite de recopier un EXISTS(...) dans
--- chaque politique, et fait de ce fichier l'unique endroit à corriger.
-CREATE OR REPLACE FUNCTION public.a_le_role(p_role text)
-RETURNS boolean
-LANGUAGE sql
-STABLE
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $fn$
-  SELECT EXISTS (
-    SELECT 1 FROM public.profiles
-    WHERE id = auth.uid() AND role = p_role
-  );
-$fn$;
-
-
--- ── Verrou sur les colonnes de privilège ───────────────────────────────────
--- Un trigger plutôt qu'un WITH CHECK : le WITH CHECK ne voit que la ligne
--- APRÈS écriture, il ne peut donc pas exprimer « role n'a pas changé ». Le
--- trigger, lui, dispose de OLD et de NEW.
-CREATE OR REPLACE FUNCTION public.verrou_privileges_profil()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $fn$
-BEGIN
-  -- auth.uid() IS NULL ⇒ appel hors session utilisateur : SQL Editor,
-  -- service_role, trigger interne. Ces contextes gardent la main.
-  IF auth.uid() IS NULL OR public.est_admin() THEN
-    RETURN NEW;
-  END IF;
-
-  IF TG_OP = 'UPDATE' THEN
-    -- On restaure silencieusement l'ancienne valeur au lieu de lever une
-    -- erreur : le JS du site renvoie souvent la ligne entière en UPDATE
-    -- (profil, préférences). Refuser ferait échouer des enregistrements
-    -- parfaitement légitimes ; ignorer laisse passer le reste.
-    NEW.role                := OLD.role;
-    NEW.credits             := OLD.credits;
-    NEW.credits_parrainage  := OLD.credits_parrainage;
-    NEW.statut_rpps         := OLD.statut_rpps;
-    NEW.statut              := OLD.statut;
-    NEW.formule             := OLD.formule;
-    NEW.pack                := OLD.pack;
-    NEW.mode_pilote         := OLD.mode_pilote;
-    NEW.niveau_abo          := OLD.niveau_abo;
-    NEW.abo_debut           := OLD.abo_debut;
-    NEW.abo_fin             := OLD.abo_fin;
-    NEW.parrain_id          := OLD.parrain_id;
-    NEW.code_parrainage     := OLD.code_parrainage;
-    NEW.objectifs_autorises := OLD.objectifs_autorises;
-
-  ELSIF TG_OP = 'INSERT' THEN
-    -- Chemin creerProfilManquant() de js/core/auth.js : un compte
-    -- authentifié sans ligne profiles insère la sienne. Utile, mais il y
-    -- passait role tel quel — donc 'admin' au choix. On borne.
-    IF NEW.role IS NULL OR NEW.role NOT IN ('patient','dietitian','prescriber') THEN
-      NEW.role := 'patient';
-    END IF;
-    NEW.credits            := 0;
-    NEW.credits_parrainage := 0;
-    NEW.statut_rpps        := 'en_attente';
-    NEW.mode_pilote        := false;
-    NEW.niveau_abo         := 'gratuit';
-  END IF;
-
-  RETURN NEW;
-END;
-$fn$;
-
-DROP TRIGGER IF EXISTS profiles_verrou_privileges ON public.profiles;
-CREATE TRIGGER profiles_verrou_privileges
-  BEFORE INSERT OR UPDATE ON public.profiles
-  FOR EACH ROW EXECUTE FUNCTION public.verrou_privileges_profil();
-
-
--- ── Assainissement du rôle à l'inscription ─────────────────────────────────
--- Reprise de handle_new_user() à deux différences près : le rôle issu des
--- métadonnées client est borné à trois valeurs, et formule/pack — qui
--- décident du tarif — ne sont plus pris du client.
--- 'admin' ne peut donc plus venir du navigateur ; il s'accorde à la main,
--- par le bloc de promotion de sql/acces-admin.sql.
-CREATE OR REPLACE FUNCTION public.handle_new_user()
-RETURNS TRIGGER
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public, pg_temp
-AS $fn$
-DECLARE
-  v_code text;
-  v_role text;
-BEGIN
-  v_code := UPPER(SUBSTRING(MD5(NEW.id::text || NOW()::text), 1, 8));
-
-  v_role := lower(COALESCE(NEW.raw_user_meta_data->>'role', 'patient'));
-  IF v_role NOT IN ('patient','dietitian','prescriber') THEN
-    v_role := 'patient';
-  END IF;
-
-  INSERT INTO public.profiles (
-    id, role, prenom, nom, email, tel, rpps, specialite,
-    cabinet, profession, siret, formule, pack,
-    code_parrainage, statut, created_at
-  )
-  VALUES (
-    NEW.id,
-    v_role,
-    COALESCE(NEW.raw_user_meta_data->>'prenom', ''),
-    COALESCE(NEW.raw_user_meta_data->>'nom', ''),
-    NEW.email,
-    COALESCE(NEW.raw_user_meta_data->>'tel', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'rpps', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'specialite', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'cabinet', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'profession', NULL),
-    COALESCE(NEW.raw_user_meta_data->>'siret', NULL),
-    'essentiel',
-    NULL,
-    v_code,
-    'actif',
-    NOW()
-  )
-  ON CONFLICT (id) DO UPDATE SET
-    prenom     = COALESCE(EXCLUDED.prenom, profiles.prenom),
-    nom        = COALESCE(EXCLUDED.nom, profiles.nom),
-    tel        = COALESCE(EXCLUDED.tel, profiles.tel),
-    rpps       = COALESCE(EXCLUDED.rpps, profiles.rpps),
-    specialite = COALESCE(EXCLUDED.specialite, profiles.specialite),
-    cabinet    = COALESCE(EXCLUDED.cabinet, profiles.cabinet),
-    profession = COALESCE(EXCLUDED.profession, profiles.profession),
-    siret      = COALESCE(EXCLUDED.siret, profiles.siret);
-  RETURN NEW;
-EXCEPTION WHEN OTHERS THEN
-  RAISE WARNING 'handle_new_user error: %', SQLERRM;
-  RETURN NEW;
-END;
-$fn$;
+-- ▶ REMPLACÉ le 01/10/2026 par sql/2026-10-01-securite-lot1-profils-file.sql
+--   (verrou des colonnes sensibles + handle_new_user borné), appliqué en base.
+--   L'ancien code de cette section a été retiré : relancé, il aurait remplacé
+--   le verrou par une version moins stricte (contournable avec la clé anon,
+--   statut SIRET et compte Stripe non protégés). est_admin() est décrite dans
+--   supabase-schema.sql ; a_le_role() n'est plus utilisée (remplacée par
+--   est_diet_verifie(), qui exige un RPPS validé).
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
@@ -243,26 +95,10 @@ CREATE POLICY "admin gere les modeles email" ON public.email_templates
 --  pouvait donc lire notes_medicales, patient_prenom, ville et objectif de
 --  tous les patients en attente ; et, par l'UPDATE, s'attribuer les demandes,
 --  changer leur statut ou leur tarif.
-DROP POLICY IF EXISTS "diet voit les demandes"  ON public.queue_plans;
-DROP POLICY IF EXISTS "diet met à jour demande" ON public.queue_plans;
 
-CREATE POLICY "diet voit les demandes" ON public.queue_plans
-  FOR SELECT USING (
-    public.a_le_role('dietitian')
-    AND (dietitian_id IS NULL OR dietitian_id = auth.uid())
-  );
-
--- WITH CHECK en plus du USING : sans lui, un diététicien peut modifier une
--- demande libre et, dans le même UPDATE, l'attribuer à quelqu'un d'autre.
-CREATE POLICY "diet met à jour demande" ON public.queue_plans
-  FOR UPDATE USING (
-    public.a_le_role('dietitian')
-    AND (dietitian_id IS NULL OR dietitian_id = auth.uid())
-  )
-  WITH CHECK (
-    public.a_le_role('dietitian')
-    AND dietitian_id = auth.uid()
-  );
+-- ▶ REMPLACÉ le 01/10/2026 par sql/2026-10-01-securite-lot1-profils-file.sql,
+--   appliqué en base : mêmes règles, mais réservées aux diététiciens dont le
+--   RPPS est validé (est_diet_verifie()) et limitées aux comptes connectés.
 
 
 -- ═══════════════════════════════════════════════════════════════════════════
